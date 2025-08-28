@@ -1,9 +1,14 @@
 use std::{collections::HashMap, time::Duration};
 
 use iced::{
-    Color, Element, Length, Subscription, Task, Theme, application,
+    Alignment::Center,
+    Element,
+    Length::{self, Fill},
+    Subscription, Task, Theme,
+    alignment::Horizontal::Left,
+    application,
     time::every,
-    widget::{column, container, text},
+    widget::{column, container, text, text_input},
 };
 
 use serde::{Deserialize, Serialize};
@@ -19,12 +24,15 @@ pub fn main() -> iced::Result {
 
 pub struct BtcPrice {
     current_price: f64,
+    amount: f64,
 }
 
 #[derive(Debug, Clone)]
 enum Message {
     FetchPrice,
     PriceFetched(Result<f64, String>),
+    AmountChanged(String),
+    CalculatePrice,
 }
 
 #[derive(Debug, Error)]
@@ -46,7 +54,8 @@ impl BtcPrice {
     fn new() -> (Self, Task<Message>) {
         (
             Self {
-                current_price: 0_f64,
+                current_price: 1_f64,
+                amount: 1_f64,
             },
             Task::perform(
                 async { fetch_price().await.map_err(|e| e.to_string()) },
@@ -55,8 +64,12 @@ impl BtcPrice {
         )
     }
 
+    fn result(&self) -> f64 {
+        self.current_price * self.amount
+    }
+
     fn title(&self) -> String {
-        "BTC/ USD Price".into()
+        "BTC/USD Calculator".into()
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -73,11 +86,43 @@ impl BtcPrice {
                 eprintln!("{e}");
                 Task::none()
             }
+            Message::AmountChanged(amount) => {
+                self.amount = amount.parse::<f64>().unwrap_or_default();
+                Task::none()
+            }
+            Message::CalculatePrice => {
+                self.result();
+                Task::none()
+            }
         }
     }
 
     fn view(&self) -> Element<Message> {
-        text(self.current_price).into()
+        let title = text("BTC/USD Calculator")
+            .width(Fill)
+            .size(40)
+            .color([0.5, 0.5, 0.5])
+            .align_x(Left);
+
+        let amount_input = text_input("Enter BTC amount", self.amount.to_string().as_str())
+            .id("new-task")
+            .on_input(Message::AmountChanged)
+            .on_submit(Message::CalculatePrice)
+            .padding(15)
+            .size(30)
+            .align_x(Center);
+
+        let price = text(self.result());
+
+        let content = column![title, amount_input, price]
+            .spacing(20)
+            .max_width(800);
+
+        container(container(content).width(Length::Fill).height(Length::Fill))
+            .padding(20)
+            .center_x(Length::Fill)
+            .center_y(Length::Fill)
+            .into()
     }
 
     fn subscription(&self) -> Subscription<Message> {
@@ -94,7 +139,9 @@ impl BtcPrice {
 async fn fetch_price() -> Result<f64, FetchError> {
     let url = "https://api.kraken.com/0/public/Ticker?pair=XBTUSD".to_string();
     let resp: PriceResponse = reqwest::get(url).await?.json().await?;
-    let price = resp.result["XXBTZUSD"].c[0].parse::<f64>().unwrap();
+    let price = resp.result["XXBTZUSD"].c[0]
+        .parse::<f64>()
+        .unwrap_or_default();
 
     Ok(price)
 }
