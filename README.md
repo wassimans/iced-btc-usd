@@ -10,13 +10,13 @@ either through REST polling or via WebSockets.
 - Keep value updated with fresh data from the API.
 
 ### Constraints
-- I will definitely use WebSockets for two reasons:
-  - BTC price may change tens of times (if not more) in a minute, and having the right price info in time is crucial in trading; only websockets give us real time information.
-  - Kraken supports websockets.
+- BTC price may change tens of times (if not more) in a minute, and having the right price info in time is crucial in a trading application; only websockets gives us real time information. But, for our simple project this adds more complexity. I'll go with REST polling instead.
+
+- The price we will fetch is the **last traded price**, because we don't know if the user is in a *ask* or *bid* position.
 
 ### Inputs/Outputs
 - **Inputs**: BTC amount as text.
-- **Outputs**: total BTC price as text.
+- **Outputs**: total BTC price as text, I'll show the best **bid** price for this project.
 
 ### Project structure
 - I like to start Rust projects as combo of **lib** and **bin**:
@@ -25,13 +25,16 @@ either through REST polling or via WebSockets.
   
 This structure gives me the ability to test the domain (lib) in a clean way, and the separation of concerns is setup from the start.
 
-This project is small, a simple *bin** crate is sufficient, but still, I'll adopt the previous structure because it's much cleaner. A *lib* and a *bin* in the same crate.
+This project is small, a simple *bin* crate containing all the code is sufficient.
+
+### User stories for MVP
+- As a user I want to enter a BTC amount in order to get instant price for that amount in USD.
 
 ### Crates
-- Giveb the requirements and constraints, it's clear that I need to add the following crates as deps to the project:
+- Given the requirements and constraints, it's clear that I need to add the following crates as deps to the project:
   - **serde**, **serde_json** for data encoding/decoding.
   - **tokio** for async runtime/non-blocking setup.
-  - **tokio-tungstenite** for async websocket communication (on top of tokio).
+  - **reqwest** for REST polling.
   - **thiserror** for error handling in our *lib*.
 
 
