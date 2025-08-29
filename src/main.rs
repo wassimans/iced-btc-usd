@@ -1,19 +1,17 @@
 use std::{
     collections::{HashMap, VecDeque},
-    ops::Sub,
     time::Duration,
 };
 
 use chrono::Local;
 use iced::{
-    Alignment::Center,
     Element,
     Length::{self, Fill, FillPortion},
-    Subscription, Task, Theme,
+    Point, Rectangle, Renderer, Subscription, Task, Theme,
     alignment::Horizontal::{Left, Right},
-    application, color,
+    application, color, mouse,
     time::every,
-    widget::{Text, column, container, mouse_area, row, text, text_input},
+    widget::{canvas, canvas::Style, column, container, mouse_area, row, text, text_input},
 };
 
 use rust_decimal::Decimal;
@@ -35,14 +33,7 @@ struct BtcPrice {
     amount: String,
     input_disabled: bool,
     price_snapshot: VecDeque<PriceSnapshot>,
-}
-
-#[derive(Debug, Clone, Default)]
-enum PriceColor {
-    Red,
-    Green,
-    #[default]
-    Neutral,
+    price_points: Vec<PricePoint>,
 }
 
 #[derive(Debug, Clone)]
@@ -53,21 +44,6 @@ enum Message {
     CalculatePrice(bool),
 }
 
-#[derive(Debug, Error)]
-enum FetchError {
-    #[error("HTTP request failed: {0}")]
-    Http(#[from] reqwest::Error),
-
-    #[error("Failed to parse JSON: {0}")]
-    Json(#[from] serde_json::Error),
-
-    #[error("Price field missing in response")]
-    MissingField,
-
-    #[error("Failed to parse price string: {0}")]
-    Parse(#[from] std::num::ParseFloatError),
-}
-
 impl BtcPrice {
     fn new() -> (Self, Task<Message>) {
         (
@@ -76,7 +52,8 @@ impl BtcPrice {
                 previous_price: "1".to_owned(),
                 amount: "1".to_owned(),
                 input_disabled: false,
-                price_snapshot: VecDeque::with_capacity(5),
+                price_snapshot: VecDeque::new(),
+                price_points: Vec::new(),
             },
             Task::perform(
                 async { fetch_price().await.map_err(|e| e.to_string()) },
@@ -100,7 +77,7 @@ impl BtcPrice {
                 Message::PriceFetched,
             ),
             Message::PriceFetched(Ok(new_price)) => {
-                self.previous_price = if self.current_price != "1".to_owned() {
+                self.previous_price = if self.current_price != "1" {
                     self.current_price.clone()
                 } else {
                     new_price.clone()
@@ -123,6 +100,10 @@ impl BtcPrice {
                     price: parse_string(&new_price),
                     change: parse_string(&change.to_string()),
                     change_color: color,
+                });
+
+                self.price_points.push(PricePoint {
+                    price: new_price.parse::<f32>().unwrap_or_default(),
                 });
 
                 Task::none()
@@ -212,12 +193,25 @@ impl BtcPrice {
 
         let snapshot_table = column![snapshot_header].extend(snapshot_rows).spacing(5);
 
+        let canvas = canvas(Chart {
+            price_points: self.price_points.clone(),
+        })
+        .width(Fill)
+        .height(Fill);
+
+        let chart = container(canvas)
+            .padding(20)
+            .width(Length::Fill) // Take full available width
+            .height(Length::FillPortion(3))
+            .align_bottom(Length::Fixed(400_f32));
+
         let content = column![
             btc_amount,
             calculated_price,
             amount_input,
             current_price,
-            snapshot_table
+            snapshot_table,
+            chart
         ]
         .spacing(20)
         .max_width(800);
@@ -258,7 +252,7 @@ fn parse_decimal(input: &str) -> Decimal {
 fn parse_string(input: &str) -> String {
     let mut formatted: String = String::new();
     if let Ok(num) = input.replace(",", ".").parse::<Decimal>() {
-        formatted = format!("{:.2}", num);
+        formatted = format!("{num:.2}");
     }
 
     formatted
@@ -278,6 +272,14 @@ struct BtcTicker {
     c: Vec<String>,
 }
 
+#[derive(Debug, Clone, Default)]
+enum PriceColor {
+    Red,
+    Green,
+    #[default]
+    Neutral,
+}
+
 #[derive(Deserialize)]
 #[allow(dead_code)]
 struct PriceResponse {
@@ -291,4 +293,93 @@ struct PriceSnapshot {
     price: String,
     change: String,
     change_color: PriceColor,
+}
+
+#[derive(Debug, Default, Copy, Clone)]
+struct PricePoint {
+    price: f32,
+}
+
+#[derive(Debug)]
+struct Chart {
+    price_points: Vec<PricePoint>,
+}
+
+impl<Message> canvas::Program<Message> for Chart {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let mut frame = canvas::Frame::new(renderer, bounds.size());
+
+        if self.price_points.len() < 2 {
+            return vec![frame.into_geometry()];
+        }
+
+        let min_price = self
+            .price_points
+            .iter()
+            .map(|p| p.price)
+            .reduce(|a, b| a.min(b))
+            .unwrap();
+
+        let max_price = self
+            .price_points
+            .iter()
+            .map(|p| p.price)
+            .reduce(|a, b| a.max(b))
+            .unwrap();
+
+        let price_range = (max_price - min_price).max(1_f32);
+
+        let x_unit = bounds.width / (self.price_points.len()) as f32;
+
+        let mut path_builder = canvas::path::Builder::new();
+
+        for (i, point) in self.price_points.iter().enumerate() {
+            let x = i as f32 * x_unit;
+
+            let normalized = (point.price - min_price) / price_range;
+            let y = bounds.height - (normalized * bounds.height);
+
+            let p = Point::new(x, y);
+
+            if i == 0 {
+                path_builder.move_to(p);
+            } else {
+                path_builder.line_to(p);
+            }
+        }
+
+        let path = path_builder.build();
+
+        frame.stroke(
+            &path,
+            canvas::Stroke {
+                width: 2.0,
+                style: Style::Solid(color!(0x447cbc)),
+                ..Default::default()
+            },
+        );
+
+        vec![frame.into_geometry()]
+    }
+}
+
+#[derive(Debug, Error)]
+enum FetchError {
+    #[error("HTTP request failed: {0}")]
+    Http(#[from] reqwest::Error),
+
+    #[error("Failed to parse JSON: {0}")]
+    Json(#[from] serde_json::Error),
+
+    #[error("Failed to parse price string: {0}")]
+    Parse(#[from] std::num::ParseFloatError),
 }
