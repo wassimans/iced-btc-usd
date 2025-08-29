@@ -1,9 +1,7 @@
 use std::{collections::HashMap, time::Duration};
 
 use iced::{
-    alignment::Horizontal::Left, application, color, time::every, widget::{
-        column, container, text, text_input, Text
-    }, Element, Length::{self, Fill}, Renderer, Subscription, Task, Theme
+    alignment::Horizontal::{Left, Right}, application, color, time::every, widget::{column, container, mouse_area, text, text_input, Text}, Element, Length::{self, Fill}, Renderer, Subscription, Task, Theme
 };
 
 use rust_decimal::Decimal;
@@ -22,6 +20,7 @@ pub fn main() -> iced::Result {
 pub struct BtcPrice {
     current_price: String,
     amount: String,
+    input_disabled: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -29,7 +28,7 @@ enum Message {
     FetchPrice,
     PriceFetched(Result<String, String>),
     AmountChanged(String),
-    CalculatePrice,
+    CalculatePrice(bool),
 }
 
 #[derive(Debug, Error)]
@@ -53,6 +52,7 @@ impl BtcPrice {
             Self {
                 current_price: "1".to_owned(),
                 amount: "1".to_owned(),
+                input_disabled: false,
             },
             Task::perform(
                 async { fetch_price().await.map_err(|e| e.to_string()) },
@@ -87,7 +87,8 @@ impl BtcPrice {
                 self.amount = amount;
                 Task::none()
             }
-            Message::CalculatePrice => {
+            Message::CalculatePrice(disabled) => {
+                self.input_disabled = disabled;
                 self.result();
                 Task::none()
             }
@@ -96,29 +97,49 @@ impl BtcPrice {
 
     fn view(&self) -> Element<Message> {
         let btc_txt = format!("₿{}", parse_string(&self.amount));
+        let current_price = format!("Current price: {}", parse_string(&self.current_price));
         let price_result = format!("${}", parse_string(self.result().to_string().as_str()));
 
-        let btc: Text<'_, Theme, Renderer> = text(btc_txt)
+        let btc_amount = mouse_area(
+            text(btc_txt)
             .width(Fill)
             .size(60)
             .color(color!(0xe3e6eb))
-            .align_x(Left);
+            .align_x(Left)
+        ).on_press(Message::CalculatePrice(!self.input_disabled));
 
-        let price = text(price_result)
+        let calculated_price = text(price_result)
             .width(Fill)
             .size(30)
-            .color(color!(0xa6b0bf))
+            .color(color!(0x41bc74))
             .align_x(Left);
 
-        let amount_input =
-            text_input("Enter BTC amount", &self.amount)
-                .on_input(Message::AmountChanged)
-                .on_submit(Message::CalculatePrice)
+        let amount_input = match self.input_disabled {
+            true => text_input("Enter BTC amount", &self.amount)
+                .on_submit(Message::CalculatePrice(!self.input_disabled))
                 .padding(10)
                 .size(25)
-                .align_x(Left);
+                .align_x(Left),
+            false => text_input("Enter BTC amount", &self.amount)
+                .on_input(Message::AmountChanged)
+                .on_submit(Message::CalculatePrice(!self.input_disabled))
+                .padding(10)
+                .size(25)
+                .align_x(Left),
+        };
 
-        let content = column![btc, price, amount_input].spacing(20).max_width(800);
+        let current_price = text(current_price)
+            .width(Fill)
+            .size(17)
+            .color(color!(0xa6b0bf))
+            .align_x(Right);
+
+        let content = column![
+            btc_amount,
+            calculated_price,
+            amount_input,
+            current_price
+        ].spacing(20).max_width(800);
 
         container(content)
             .width(Length::Fill)
