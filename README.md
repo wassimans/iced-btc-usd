@@ -34,5 +34,6 @@ either through REST polling or via WebSockets.
   - **tokio** for async runtime/non-blocking setup.
   - **reqwest** for REST polling.
   - **thiserror** for error handling in our *lib*.
+  - **chrono** for date/time manipulation.
 
 
