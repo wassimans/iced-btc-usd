@@ -1,16 +1,12 @@
 use std::{collections::HashMap, time::Duration};
 
 use iced::{
-    Alignment::Center,
-    Element,
-    Length::{self, Fill},
-    Subscription, Task, Theme,
-    alignment::Horizontal::Left,
-    application,
-    time::every,
-    widget::{column, container, text, text_input},
+    alignment::Horizontal::Left, application, color, time::every, widget::{
+        column, container, text, text_input, Text
+    }, Element, Length::{self, Fill}, Renderer, Subscription, Task, Theme
 };
 
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -18,19 +14,20 @@ pub fn main() -> iced::Result {
     application(BtcPrice::new, BtcPrice::update, BtcPrice::view)
         .subscription(BtcPrice::subscription)
         .title(BtcPrice::title)
+        .window_size((500.0, 800.0))
         .theme(BtcPrice::theme)
         .run()
 }
 
 pub struct BtcPrice {
-    current_price: f64,
-    amount: f64,
+    current_price: String,
+    amount: String,
 }
 
 #[derive(Debug, Clone)]
 enum Message {
     FetchPrice,
-    PriceFetched(Result<f64, String>),
+    PriceFetched(Result<String, String>),
     AmountChanged(String),
     CalculatePrice,
 }
@@ -54,8 +51,8 @@ impl BtcPrice {
     fn new() -> (Self, Task<Message>) {
         (
             Self {
-                current_price: 1_f64,
-                amount: 1_f64,
+                current_price: "1".to_owned(),
+                amount: "1".to_owned(),
             },
             Task::perform(
                 async { fetch_price().await.map_err(|e| e.to_string()) },
@@ -64,8 +61,8 @@ impl BtcPrice {
         )
     }
 
-    fn result(&self) -> f64 {
-        self.current_price * self.amount
+    fn result(&self) -> Decimal {
+        parse_decimal(&self.current_price) * parse_decimal(&self.amount)
     }
 
     fn title(&self) -> String {
@@ -87,7 +84,7 @@ impl BtcPrice {
                 Task::none()
             }
             Message::AmountChanged(amount) => {
-                self.amount = amount.parse::<f64>().unwrap_or_default();
+                self.amount = amount;
                 Task::none()
             }
             Message::CalculatePrice => {
@@ -98,30 +95,37 @@ impl BtcPrice {
     }
 
     fn view(&self) -> Element<Message> {
-        let title = text("BTC/USD Calculator")
+        let btc_txt = format!("₿{}", parse_string(&self.amount));
+        let price_result = format!("${}", parse_string(self.result().to_string().as_str()));
+
+        let btc: Text<'_, Theme, Renderer> = text(btc_txt)
             .width(Fill)
-            .size(40)
-            .color([0.5, 0.5, 0.5])
+            .size(60)
+            .color(color!(0xe3e6eb))
             .align_x(Left);
 
-        let amount_input = text_input("Enter BTC amount", self.amount.to_string().as_str())
-            .id("new-task")
-            .on_input(Message::AmountChanged)
-            .on_submit(Message::CalculatePrice)
-            .padding(15)
+        let price = text(price_result)
+            .width(Fill)
             .size(30)
-            .align_x(Center);
+            .color(color!(0xa6b0bf))
+            .align_x(Left);
 
-        let price = text(self.result());
+        let amount_input =
+            text_input("Enter BTC amount", &self.amount)
+                .on_input(Message::AmountChanged)
+                .on_submit(Message::CalculatePrice)
+                .padding(10)
+                .size(25)
+                .align_x(Left);
 
-        let content = column![title, amount_input, price]
-            .spacing(20)
-            .max_width(800);
+        let content = column![btc, price, amount_input].spacing(20).max_width(800);
 
-        container(container(content).width(Length::Fill).height(Length::Fill))
+        container(content)
+            .width(Length::Fill)
+            .height(Length::Fill)
             .padding(20)
             .center_x(Length::Fill)
-            .center_y(Length::Fill)
+            .center_y(Length::Shrink)
             .into()
     }
 
@@ -132,18 +136,16 @@ impl BtcPrice {
     }
 
     fn theme(&self) -> Theme {
-        Theme::Dark
+        Theme::Nightfly
     }
 }
 
-async fn fetch_price() -> Result<f64, FetchError> {
+async fn fetch_price() -> Result<String, FetchError> {
     let url = "https://api.kraken.com/0/public/Ticker?pair=XBTUSD".to_string();
     let resp: PriceResponse = reqwest::get(url).await?.json().await?;
-    let price = resp.result["XXBTZUSD"].c[0]
-        .parse::<f64>()
-        .unwrap_or_default();
+    let price = &resp.result["XXBTZUSD"].c[0];
 
-    Ok(price)
+    Ok(price.to_owned())
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -157,4 +159,18 @@ struct BtcTicker {
 struct PriceResponse {
     error: Vec<String>,
     result: HashMap<String, BtcTicker>,
+}
+
+fn parse_decimal(input: &str) -> Decimal {
+    let clean = input.replace(",", ".");
+    clean.parse::<Decimal>().unwrap_or_default()
+}
+
+fn parse_string(input: &str) -> String {
+    let mut formatted: String = String::new();
+    if let Ok(num) = input.replace(",", ".").parse::<Decimal>() {
+        formatted = format!("{:.2}", num);
+    }
+
+    formatted
 }

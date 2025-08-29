@@ -14,24 +14,22 @@ either through REST polling or via WebSockets.
 
 - The price we will fetch is the **last traded price**, because we don't know if the user is in a *ask* or *bid* position.
 
+- It's a finance application, we surely don't want to let floating point types to mess up our calculations, we'll use the **rust_decimal** crate to better deal with decimal numbers.
+
 ### Inputs/Outputs
 - **Inputs**: BTC amount as text.
-- **Outputs**: total BTC price as text, I'll show the best **bid** price for this project.
+- **Outputs**: total BTC price as text, I'll show the best **last traded price** price for this project.
 
-### Project structure
-- I like to start Rust projects as combo of **lib** and **bin**:
-  - the *lib* will contain the domain constructs (models, error handling etc), no heavy deps (Iced etc).
-  - the *bin* is the actual Iced app, it contains the Iced and websocket deps and it calls the lib.
-  
-This structure gives me the ability to test the domain (lib) in a clean way, and the separation of concerns is setup from the start.
+### Project structure and choices
+- I like to start Rust projects as combo of **lib** for the domain constructs and better testability, and a  **bin** that will contain the heavy deps and depend on the *lib*, but this project is small, a simple *bin* crate containing all the code is sufficient.
 
-This project is small, a simple *bin* crate containing all the code is sufficient.
+- We will use *String* values for the state for better UI integration, and parse from and to *Decimal* where it's appropriate.
 
 ### User stories for MVP
 - As a user I want to enter a BTC amount in order to get instant price for that amount in USD.
 
 ### Crates
-- Given the requirements and constraints, it's clear that I need to add the following crates as deps to the project:
+- Given the requirements and constraints, it's clear that we need to add at least the following crates as deps to the project:
   - **serde**, **serde_json** for data encoding/decoding.
   - **tokio** for async runtime/non-blocking setup.
   - **reqwest** for REST polling.
