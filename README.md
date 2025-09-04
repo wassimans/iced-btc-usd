@@ -1,3 +1,10 @@
+
+
+<p align="center">
+  <img src="image.png" alt="BTC to USD" width="400"/>
+</p>
+
+
 ## Project: BTC price fetcher
 
 - A very simple **Iced** application that **calculates** the **real-time** price (BTC/USD) of an **arbitrary** amount of **Bitcoin**. It uses the Kraken API to fetch prices.
